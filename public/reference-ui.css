@@ -1688,15 +1688,19 @@ body.theme-light .app-sidebar { background: rgba(30,30,34,.62); }
   justify-content:space-between;
   gap:24px;
   overflow: hidden;
-  margin: 38px 18px 18px;
+  margin: 38px 0 0;
   padding: 30px 28px 0;
+  width: 100%;
+  box-sizing: border-box;
   color: #f7f6fa;
   background:
     radial-gradient(ellipse at 35% 110%, rgba(58,126,166,.34), transparent 48%),
     radial-gradient(ellipse at 78% 0%, rgba(81,53,105,.22), transparent 55%),
     linear-gradient(120deg,#080a10,#111522 60%,#0b0d14);
   border: 1px solid rgba(255,255,255,.14);
-  border-radius: 18px;
+  border-left: 0;
+  border-right: 0;
+  border-radius: 0;
   box-shadow: 0 18px 50px rgba(0,0,0,.24);
 }
 .footer-glass-panel {
@@ -3103,10 +3107,13 @@ body:has(.trending-page) .wallpaper-layer {
     padding-right: 0 !important;
   }
   .site-footer {
-    width: auto !important;
-    max-width: calc(100vw - 24px) !important;
+    width: 100% !important;
+    max-width: 100% !important;
     box-sizing: border-box !important;
-    margin: 24px 12px calc(var(--bottom-nav-h) + 18px + env(safe-area-inset-bottom, 0px)) !important;
+    margin: 24px 0 calc(var(--bottom-nav-h) + env(safe-area-inset-bottom, 0px)) !important;
+    border-left: 0 !important;
+    border-right: 0 !important;
+    border-radius: 0 !important;
   }
   .toast {
     bottom: calc(var(--bottom-nav-h) + 14px + env(safe-area-inset-bottom, 0px)) !important;
