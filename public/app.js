@@ -1751,20 +1751,32 @@ function renderLegalPage(page) {
 async function fetchSeries(id, slug) {
   if (currentSeriesCache && currentSeriesCache.id === id && (!slug || slug === "series" || currentSeriesCache.weebcentralId === slug)) return currentSeriesCache;
   const wcId = slug && slug !== "series" ? slug : "";
+  const media = await getAniListMediaDirect(id);
+  if (!media) throw new Error("Unable to load manga details.");
+
   try {
-    const res = await fetch(`/api/series?id=${encodeURIComponent(id)}&wcId=${encodeURIComponent(wcId)}`);
+    const qs = new URLSearchParams({ id, wcOnly: "1" });
+    if (wcId) qs.set("wcId", wcId);
+    if (media.title) qs.set("title", media.title);
+    if (media.titleEnglish) qs.set("titleEnglish", media.titleEnglish);
+    if (media.titleRomaji) qs.set("titleRomaji", media.titleRomaji);
+    if (media.titleNative) qs.set("titleNative", media.titleNative);
+
+    const res = await fetch(`/api/series?${qs.toString()}`);
     if (res.ok) {
-      const data = await res.json();
-      currentSeriesCache = data;
-      return data;
+      const chData = await res.json();
+      media.weebcentralId = chData.weebcentralId || "";
+      media.weebcentralSlug = chData.weebcentralSlug || "";
+      media.slug = chData.weebcentralId || "series";
+      media.chapterSourceAvailable = Boolean(chData.chapterSourceAvailable);
+      media.chapters = Array.isArray(chData.chapters) ? chData.chapters : [];
     }
   } catch {
-    // Fall back to direct AniList metadata below.
+    // Keep AniList metadata even if chapter source lookup fails.
   }
-  const fallback = await getAniListMediaDirect(id);
-  if (!fallback) throw new Error("Unable to load manga details.");
-  currentSeriesCache = fallback;
-  return fallback;
+
+  currentSeriesCache = media;
+  return media;
 }
 
 async function renderSeries(id, slug) {

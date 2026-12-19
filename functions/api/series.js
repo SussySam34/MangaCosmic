@@ -60,21 +60,35 @@ export async function onRequestGet(context) {
     const qs = new URL(context.request.url).searchParams;
     const id = (qs.get("id") || "").trim();
     let wcId = (qs.get("wcId") || "").trim();
-    if (!id || !/^\d+$/.test(id)) {
+    const wcOnly = qs.get("wcOnly") === "1";
+
+    if (!wcOnly && (!id || !/^\d+$/.test(id))) {
       return errorResponse("Invalid or missing id", 400);
     }
 
-    const media = await getAniListMedia(id);
-    if (!media) {
-      return errorResponse("Manga not found on AniList", 404);
+    let media = null;
+    let aliases = [];
+    if (wcOnly) {
+      aliases = [...new Set(
+        [qs.get("title"), qs.get("titleEnglish"), qs.get("titleRomaji"), qs.get("titleNative")]
+          .map((v) => String(v || "").trim())
+          .filter(Boolean)
+      )];
+    } else {
+      media = await getAniListMedia(id);
+      if (!media) {
+        return errorResponse("Manga not found on AniList", 404);
+      }
+      const titleObj = media.title || {};
+      aliases = [...new Set([titleObj.english, titleObj.romaji, titleObj.native].filter(Boolean))];
     }
 
-    const titleObj = media.title || {};
-    const title = titleObj.english || titleObj.romaji || titleObj.native || "";
-    const aliases = [...new Set([titleObj.english, titleObj.romaji, titleObj.native].filter(Boolean))];
+    const titleObj = media?.title || {};
+    const title = titleObj.english || titleObj.romaji || titleObj.native || aliases[0] || "";
 
     let wcSlug = "";
     let chapterSourceAvailable = false;
+    let wcDebugError = "";
     if (!wcId) {
       try {
         const match = await findWeebCentralSeries(aliases);
@@ -84,6 +98,7 @@ export async function onRequestGet(context) {
         }
       } catch (err) {
         console.warn("WeebCentral match failed:", err);
+        wcDebugError = String(err?.message || err);
       }
     } else if (!/^[a-zA-Z0-9_-]+$/.test(wcId)) {
       wcId = "";
@@ -116,6 +131,18 @@ export async function onRequestGet(context) {
         console.warn("Chapter list fetch failed:", err);
         chapters.length = 0;
       }
+    }
+
+    if (wcOnly) {
+      return jsonResponse({
+        id,
+        slug: wcId || "series",
+        weebcentralId: wcId,
+        weebcentralSlug: wcSlug,
+        chapterSourceAvailable,
+        chapters,
+        ...(wcDebugError ? { sourceError: wcDebugError } : {}),
+      }, 200, 300);
     }
 
     const edges = Array.isArray(media.staff?.edges) ? media.staff.edges : [];
