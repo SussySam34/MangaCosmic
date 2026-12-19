@@ -285,6 +285,172 @@ function renderCard(item, badgeText = "") {
   `;
 }
 
+// Direct AniList GraphQL client helpers (avoids Cloudflare Workers -> AniList rate-limit/WAF blocks)
+const ANILIST_GENRES_CLIENT = new Map([
+  ["action", "Action"], ["adventure", "Adventure"], ["comedy", "Comedy"], ["drama", "Drama"],
+  ["ecchi", "Ecchi"], ["fantasy", "Fantasy"], ["hentai", "Hentai"], ["horror", "Horror"],
+  ["mahou shoujo", "Mahou Shoujo"], ["mecha", "Mecha"], ["music", "Music"], ["mystery", "Mystery"],
+  ["psychological", "Psychological"], ["romance", "Romance"], ["sci-fi", "Sci-Fi"],
+  ["slice of life", "Slice of Life"], ["sports", "Sports"], ["supernatural", "Supernatural"], ["thriller", "Thriller"],
+]);
+
+function aniListStatusLabelClient(status) {
+  if (status === "RELEASING") return "Ongoing";
+  if (status === "FINISHED") return "Complete";
+  if (status === "HIATUS") return "Hiatus";
+  if (status === "CANCELLED") return "Cancelled";
+  if (status === "NOT_YET_RELEASED") return "Not yet released";
+  return status || "";
+}
+
+function cleanAniListText(raw) {
+  const el = document.createElement("div");
+  el.innerHTML = String(raw || "").replace(/<br\s*\/?>/gi, " ").replace(/<[^>]+>/g, " ");
+  return (el.textContent || "").replace(/\s+/g, " ").trim();
+}
+
+async function postAniListDirect(query, variables) {
+  const res = await fetch("https://graphql.anilist.co", {
+    method: "POST",
+    headers: { "Content-Type": "application/json", "Accept": "application/json" },
+    body: JSON.stringify({ query, variables }),
+  });
+  if (!res.ok) {
+    if (res.status === 429) throw new Error("AniList is rate limiting requests right now. Please try again in a minute.");
+    throw new Error(`AniList returned HTTP ${res.status}. Please try again shortly.`);
+  }
+  const parsed = await res.json();
+  if (Array.isArray(parsed?.errors) && parsed.errors.length > 0) {
+    throw new Error(parsed.errors[0]?.message || "AniList request failed.");
+  }
+  return parsed;
+}
+
+async function getAniListPageDirect({ page = 1, perPage = 24, search = "", genre = "", status = "", country = "", sort = ["POPULARITY_DESC"] }) {
+  const normalizedSearch = String(search || "").trim();
+  const normalizedGenre = String(genre || "").trim();
+  const normalizedStatus = String(status || "").trim();
+  let normalizedCountry = String(country || "").trim();
+
+  const varDefs = ["$page:Int", "$perPage:Int", "$sort:[MediaSort]"];
+  const mediaArgs = ["type:MANGA", "sort:$sort", "isAdult:false"];
+  const variables = { page, perPage, sort };
+
+  if (normalizedSearch) {
+    varDefs.push("$search:String");
+    mediaArgs.push("search:$search");
+    variables.search = normalizedSearch;
+  }
+  if (normalizedGenre) {
+    const canonical = ANILIST_GENRES_CLIENT.get(normalizedGenre.toLowerCase());
+    if (canonical) {
+      varDefs.push("$genreIn:[String]");
+      mediaArgs.push("genre_in:$genreIn");
+      variables.genreIn = [canonical];
+    } else if (normalizedGenre.toLowerCase() === "manhwa") {
+      if (!normalizedCountry) normalizedCountry = "KR";
+    } else if (normalizedGenre.toLowerCase() === "manhua") {
+      if (!normalizedCountry) normalizedCountry = "CN";
+    } else {
+      const tagName = normalizedGenre.toLowerCase() === "school life" ? "School" : normalizedGenre;
+      varDefs.push("$tagIn:[String]");
+      mediaArgs.push("tag_in:$tagIn");
+      variables.tagIn = [tagName];
+    }
+  }
+  if (normalizedStatus) {
+    varDefs.push("$status:MediaStatus");
+    mediaArgs.push("status:$status");
+    variables.status = normalizedStatus;
+  }
+  if (normalizedCountry) {
+    varDefs.push("$countryOfOrigin:CountryCode");
+    mediaArgs.push("countryOfOrigin:$countryOfOrigin");
+    variables.countryOfOrigin = normalizedCountry;
+  }
+
+  const query = `query(${varDefs.join(",")}) {
+    Page(page:$page,perPage:$perPage) {
+      pageInfo { hasNextPage total }
+      media(${mediaArgs.join(",")}) {
+        id title { english romaji native } coverImage { extraLarge large medium }
+        description(asHtml:false) genres status countryOfOrigin format chapters averageScore popularity trending
+        startDate { year } siteUrl
+      }
+    }
+  }`;
+
+  const root = await postAniListDirect(query, variables);
+  const pageData = root?.data?.Page || {};
+  const pageInfo = pageData?.pageInfo || {};
+  const mediaList = Array.isArray(pageData?.media) ? pageData.media : [];
+
+  const items = mediaList.map((media) => {
+    const c = media.countryOfOrigin || "";
+    return {
+      id: String(media.id || ""),
+      slug: "series",
+      title: media.title?.english || media.title?.romaji || media.title?.native || "",
+      titleEnglish: media.title?.english || "",
+      titleRomaji: media.title?.romaji || "",
+      titleNative: media.title?.native || "",
+      cover: media.coverImage?.extraLarge || media.coverImage?.large || media.coverImage?.medium || "",
+      description: cleanAniListText(media.description),
+      tags: Array.isArray(media.genres) ? media.genres.filter(Boolean) : [],
+      status: aniListStatusLabelClient(media.status),
+      type: c === "KR" ? "Manhwa" : c === "CN" ? "Manhua" : c === "JP" ? "Manga" : "",
+      released: media.startDate?.year ? String(media.startDate.year) : "",
+      chapters: media.chapters ?? null,
+      averageScore: media.averageScore ?? null,
+      popularity: media.popularity ?? null,
+      trending: media.trending ?? null,
+      anilistUrl: media.siteUrl || "",
+    };
+  });
+  return { items, hasNextPage: Boolean(pageInfo.hasNextPage), total: pageInfo.total ?? 0 };
+}
+
+async function getAniListMediaDirect(id) {
+  const numericId = Number.parseInt(String(id), 10);
+  if (!Number.isFinite(numericId) || numericId <= 0) return null;
+  const query = `query($id:Int) {
+    Media(id:$id,type:MANGA) {
+      id title { english romaji native } coverImage { extraLarge large medium }
+      description(asHtml:false) genres status countryOfOrigin format chapters averageScore popularity trending
+      startDate { year } siteUrl staff(perPage:10) { edges { role node { name { full } } } }
+    }
+  }`;
+  const root = await postAniListDirect(query, { id: numericId });
+  const m = root?.data?.Media;
+  if (!m) return null;
+  const c = m.countryOfOrigin || "";
+  const authors = (m.staff?.edges || [])
+    .filter((e) => e?.node?.name?.full && /story|art|author|original/i.test(e.role || ""))
+    .map((e) => e.node.name.full);
+  return {
+    id: String(m.id || id),
+    slug: "series",
+    weebcentralId: "",
+    weebcentralSlug: "",
+    chapterSourceAvailable: false,
+    title: m.title?.english || m.title?.romaji || m.title?.native || "",
+    titleEnglish: m.title?.english || "",
+    titleRomaji: m.title?.romaji || "",
+    titleNative: m.title?.native || "",
+    cover: m.coverImage?.extraLarge || m.coverImage?.large || m.coverImage?.medium || "",
+    description: cleanAniListText(m.description),
+    tags: Array.isArray(m.genres) ? m.genres.filter(Boolean) : [],
+    authors: [...new Set(authors)].slice(0, 5),
+    status: aniListStatusLabelClient(m.status),
+    type: c === "KR" ? "Manhwa" : c === "CN" ? "Manhua" : c === "JP" ? "Manga" : "",
+    released: m.startDate?.year ? String(m.startDate.year) : "",
+    aniListChapters: m.chapters ?? null,
+    averageScore: m.averageScore ?? null,
+    anilistUrl: m.siteUrl || "",
+    chapters: [],
+  };
+}
+
 // Quick Search
 quickInput.addEventListener("input", () => {
   const q = quickInput.value.trim();
@@ -295,8 +461,12 @@ quickInput.addEventListener("input", () => {
   }
   searchTimer = setTimeout(async () => {
     try {
-      const res = await fetch(`/api/quick-search?q=${encodeURIComponent(q)}`);
-      const data = await res.json();
+      const data = await getAniListPageDirect({
+        page: 1,
+        perPage: 8,
+        search: q,
+        sort: ["SEARCH_MATCH", "POPULARITY_DESC"],
+      });
       if (!data.items || data.items.length === 0) {
         quickResults.innerHTML = `<div style="padding:14px;color:var(--text-muted);font-size:0.9rem;">No results found</div>`;
       } else {
@@ -550,9 +720,11 @@ async function renderHome() {
   if (heroTimer) { clearInterval(heroTimer); heroTimer = null; }
   renderLoading("Fetching latest & popular manga...");
   try {
-    const res = await fetch("/api/home");
-    const data = await res.json();
-    if (!res.ok) throw new Error(data.error || "Unable to load AniList manga.");
+    const [popular, latest] = await Promise.all([
+      getAniListPageDirect({ page: 1, perPage: 18, sort: ["POPULARITY_DESC"] }),
+      getAniListPageDirect({ page: 1, perPage: 18, sort: ["UPDATED_AT_DESC"] }),
+    ]);
+    const data = { popular: popular.items, latest: latest.items };
     const heroSlides = await fetchHeroManga(data.popular || []);
     const history = getHistory();
 
@@ -821,16 +993,18 @@ async function renderBrowse(params) {
         })
       };
     } else {
-      const apiParams = new URLSearchParams({ sort, order: sort === "Alphabetical" ? "Ascending" : "Descending", offset: String(offset), limit: "24" });
-      if (isTrending) apiParams.set("view", "trending");
-      if (q) apiParams.set("text", q);
-      if (type) apiParams.set("type", type);
-      if (tag) apiParams.set("tag", tag);
-      if (status) apiParams.set("status", status);
+      const statusCode = status === "Ongoing" ? "RELEASING" : status === "Complete" ? "FINISHED" : "";
+      const country = type === "Manhwa" ? "KR" : type === "Manhua" ? "CN" : type === "Manga" ? "JP" : "";
+      let sortValues;
+      if (isTrending && sort === "Popularity") sortValues = ["TRENDING_DESC", "POPULARITY_DESC"];
+      else if (sort === "Latest Updates") sortValues = ["UPDATED_AT_DESC"];
+      else if (sort === "Newest Additions") sortValues = ["ID_DESC"];
+      else if (sort === "Alphabetical") sortValues = ["TITLE_ROMAJI"];
+      else sortValues = ["POPULARITY_DESC"];
 
-      const res = await fetch(`/api/browse?${apiParams.toString()}`);
-      data = await res.json();
-      if (!res.ok) throw new Error(data.error || "Unable to load the AniList catalog.");
+      const perPage = 24;
+      const page = Math.max(1, Math.floor(offset / perPage) + 1);
+      data = await getAniListPageDirect({ page, perPage, search: q, genre: tag, status: statusCode, country, sort: sortValues });
     }
 
     const container = document.getElementById("browse-results");
@@ -1577,11 +1751,20 @@ function renderLegalPage(page) {
 async function fetchSeries(id, slug) {
   if (currentSeriesCache && currentSeriesCache.id === id && (!slug || slug === "series" || currentSeriesCache.weebcentralId === slug)) return currentSeriesCache;
   const wcId = slug && slug !== "series" ? slug : "";
-  const res = await fetch(`/api/series?id=${encodeURIComponent(id)}&wcId=${encodeURIComponent(wcId)}`);
-  const data = await res.json();
-  if (!res.ok) throw new Error(data.error || "Unable to load manga details.");
-  currentSeriesCache = data;
-  return data;
+  try {
+    const res = await fetch(`/api/series?id=${encodeURIComponent(id)}&wcId=${encodeURIComponent(wcId)}`);
+    if (res.ok) {
+      const data = await res.json();
+      currentSeriesCache = data;
+      return data;
+    }
+  } catch {
+    // Fall back to direct AniList metadata below.
+  }
+  const fallback = await getAniListMediaDirect(id);
+  if (!fallback) throw new Error("Unable to load manga details.");
+  currentSeriesCache = fallback;
+  return fallback;
 }
 
 async function renderSeries(id, slug) {
