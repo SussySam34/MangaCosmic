@@ -407,7 +407,86 @@ async function getAniListPageDirect({ page = 1, perPage = 24, search = "", genre
       anilistUrl: media.siteUrl || "",
     };
   });
-  return { items, hasNextPage: Boolean(pageInfo.hasNextPage), total: pageInfo.total ?? 0 };
+  const filteredItems = await filterByWeebCentral(items);
+  return { items: filteredItems, hasNextPage: Boolean(pageInfo.hasNextPage), total: pageInfo.total ?? 0 };
+}
+
+const WC_MATCH_CACHE_KEY = "mc_wc_match_cache_v1";
+const WC_MATCH_TTL_MS = 24 * 60 * 60 * 1000;
+let wcMatchMemCache = null;
+
+function loadWcMatchCache() {
+  if (wcMatchMemCache) return wcMatchMemCache;
+  try {
+    const raw = localStorage.getItem(WC_MATCH_CACHE_KEY);
+    wcMatchMemCache = raw ? JSON.parse(raw) : {};
+  } catch {
+    wcMatchMemCache = {};
+  }
+  return wcMatchMemCache;
+}
+
+function saveWcMatchCache(cache) {
+  wcMatchMemCache = cache;
+  try {
+    localStorage.setItem(WC_MATCH_CACHE_KEY, JSON.stringify(cache));
+  } catch {
+    // ignore storage quota errors
+  }
+}
+
+async function filterByWeebCentral(items) {
+  if (!Array.isArray(items) || !items.length) return items || [];
+  const cache = loadWcMatchCache();
+  const now = Date.now();
+  const uncached = [];
+
+  for (const item of items) {
+    const id = String(item?.id || "");
+    if (!id) continue;
+    const entry = cache[id];
+    if (!entry || now - (entry.t || 0) > WC_MATCH_TTL_MS) {
+      uncached.push({
+        id,
+        title: item.title || "",
+        titleEnglish: item.titleEnglish || "",
+        titleRomaji: item.titleRomaji || "",
+        titleNative: item.titleNative || "",
+      });
+    }
+  }
+
+  if (uncached.length > 0) {
+    try {
+      const res = await fetch("/api/wc-match", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ items: uncached.slice(0, 30) }),
+      });
+      if (!res.ok) return items;
+      const data = await res.json();
+      const matched = data?.matched || {};
+      for (const reqItem of uncached.slice(0, 30)) {
+        cache[reqItem.id] = { m: matched[reqItem.id] || null, t: now };
+      }
+      saveWcMatchCache(cache);
+    } catch {
+      return items;
+    }
+  }
+
+  return items
+    .map((item) => {
+      const entry = cache[String(item?.id || "")];
+      if (!entry) return item;
+      if (!entry.m) return null;
+      return {
+        ...item,
+        weebcentralId: item.weebcentralId || entry.m.wcId,
+        weebcentralSlug: item.weebcentralSlug || entry.m.wcSlug,
+      };
+    })
+    .filter(Boolean);
 }
 
 async function getAniListMediaDirect(id) {
@@ -550,11 +629,13 @@ async function fetchHeroManga(fallbackList) {
     const list = (json?.data?.Page?.media || []).filter((m) => m.bannerImage);
     const chosen = list.length >= 15 ? list.slice(0, 15) : (json?.data?.Page?.media || []).slice(0, 15);
     if (chosen.length) {
-      return chosen.map((m) => ({
+      const heroItems = chosen.map((m) => ({
         id: String(m.id),
         slug: "series",
         weebcentralId: "",
         title: m.title?.english || m.title?.romaji || "Untitled",
+        titleEnglish: m.title?.english || "",
+        titleRomaji: m.title?.romaji || "",
         banner: m.bannerImage || m.coverImage?.extraLarge || m.coverImage?.large || "",
         cover: m.coverImage?.extraLarge || m.coverImage?.large || m.bannerImage || "",
         chapters: m.chapters || null,
@@ -563,6 +644,9 @@ async function fetchHeroManga(fallbackList) {
         genres: Array.isArray(m.genres) ? m.genres.slice(0, 2) : [],
         description: stripHtmlText(m.description)
       }));
+      const matchedHero = await filterByWeebCentral(heroItems);
+      if (matchedHero.length) return matchedHero;
+      return heroItems;
     }
   } catch {
     // fallback below
