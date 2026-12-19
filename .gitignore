@@ -1,0 +1,14 @@
+# OS & editor files
+.DS_Store
+Thumbs.db
+desktop.ini
+*.log
+.vscode/
+.idea/
+
+# Local environment & Cloudflare Wrangler state
+.env
+.env.*
+.wrangler/
+.dev.vars
+node_modules/
