@@ -2894,9 +2894,10 @@ body:has(.trending-page) .wallpaper-layer {
     align-items: center;
     justify-content: space-between;
     gap: 10px !important;
-    background: rgba(14, 24, 48, 0.72) !important;
-    -webkit-backdrop-filter: blur(18px) saturate(135%);
-    backdrop-filter: blur(18px) saturate(135%);
+    background: transparent !important;
+    -webkit-backdrop-filter: blur(12px);
+    backdrop-filter: blur(12px);
+    transform: translateZ(0);
     border-bottom: 1px solid rgba(255, 255, 255, 0.12);
   }
   .site-header > .brand {
@@ -3011,12 +3012,13 @@ body:has(.trending-page) .wallpaper-layer {
     flex-direction: row !important;
     align-items: center !important;
     justify-content: space-around !important;
-    background: rgba(11, 13, 20, 0.96) !important;
-    -webkit-backdrop-filter: blur(20px) saturate(120%);
-    backdrop-filter: blur(20px) saturate(120%);
+    background: transparent !important;
+    -webkit-backdrop-filter: blur(12px);
+    backdrop-filter: blur(12px);
     border-right: 0 !important;
-    border-top: 1px solid rgba(255, 255, 255, 0.1) !important;
-    box-shadow: 0 -8px 28px rgba(0, 0, 0, 0.42) !important;
+    border-top: 1px solid rgba(255, 255, 255, 0.12) !important;
+    box-shadow: none !important;
+    transform: translateZ(0);
   }
   .sidebar-brand {
     display: none !important;
