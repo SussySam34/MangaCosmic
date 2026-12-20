@@ -2512,15 +2512,15 @@ body:has(.trending-page) .wallpaper-layer {
   max-width:none; width:100%; padding:0; margin:0;
 }
 .login-page {
-  position:relative; min-height:calc(100vh - var(--topbar-height)); display:flex; align-items:flex-start; justify-content:center;
-  padding:14px 0 32px; font-family:'Poppins',sans-serif; background:transparent;
+  position:relative; min-height:calc(100vh - var(--topbar-height)); display:flex; align-items:center; justify-content:center;
+  padding:24px; font-family:'Poppins',sans-serif; background:transparent; box-sizing:border-box;
 }
 .login-bg {
   position:fixed; top:0; right:0; bottom:0; left:var(--sidebar-width); z-index:-1; pointer-events:none;
   background:transparent; -webkit-backdrop-filter:blur(10px); backdrop-filter:blur(10px);
 }
 .login-card {
-  position:relative; width:81%; height:575px; margin-top:0; display:flex;
+  position:relative; width:min(75%, 1000px); height:min(550px, calc(100vh - var(--topbar-height) - 48px)); min-height:460px; margin:0 auto; display:flex;
   border:0 none; border-radius:10px; overflow:hidden;
   background:var(--wallpaper-image, url("/wallpapers/cosmic-landscape-space-background.jpg")) 50% 50%/cover no-repeat;
   box-shadow:none;
@@ -2529,8 +2529,8 @@ body:has(.trending-page) .wallpaper-layer {
   width:58%; height:100%; display:flex; flex-direction:column; justify-content:space-between;
   padding:80px; color:#fff; background:transparent;
 }
-.login-brand { font-size:30px; font-weight:700; letter-spacing:-.02em; color:#fff; }
-.login-brand img { width:30px; height:30px; vertical-align:-5px; margin-right:7px; border-radius:3px; object-fit:contain; }
+.login-brand { display:flex; align-items:center; gap:8px; font-size:30px; font-weight:700; letter-spacing:-.02em; color:#fff; }
+.login-brand img { width:30px; height:30px; border-radius:3px; object-fit:contain; flex:0 0 auto; }
 .login-welcome h2 { margin:0; font-size:40px; line-height:40px; font-weight:700; color:#fff; }
 .login-welcome h2 span { font-size:25px; line-height:25px; font-weight:700; }
 .login-welcome p { margin:20px 0; font-size:16px; font-weight:400; color:#fff; }
@@ -2562,7 +2562,7 @@ body:has(.trending-page) .wallpaper-layer {
 .login-input:focus { border-color:rgba(255,255,255,.55); }
 .login-terms {
   display:flex; justify-content:center; align-items:normal; gap:4px; text-align:center;
-  height:21px; margin:-15px 0 15px; font-size:14.5px; font-weight:500; color:#fff;
+  height:auto; margin:14px 0 18px; font-size:14.5px; font-weight:500; color:#fff;
 }
 .login-terms label { display:flex; align-items:center; gap:4px; margin:0; cursor:pointer; }
 .login-terms input { width:13px; height:13px; margin:0; cursor:pointer; }
@@ -2574,7 +2574,8 @@ body:has(.trending-page) .wallpaper-layer {
   background:#fff; color:#111; font-family:'Poppins',sans-serif; font-size:16px; font-weight:500;
   box-shadow:none; cursor:pointer; transition:border-color .15s,opacity .15s;
 }
-.login-connect-btn:hover { border-color:#fff; }
+.login-connect-btn:hover:not(:disabled) { border-color:#fff; }
+.login-connect-btn:disabled { opacity:.55; cursor:not-allowed; }
 @media (max-width:760px) {
   .login-card { flex-direction:column; width:calc(100% - 24px); max-width:480px; height:auto; }
   .login-left { width:100%; height:auto; gap:20px; padding:22px 22px 14px; }
