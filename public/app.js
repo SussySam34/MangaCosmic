@@ -1985,16 +1985,16 @@ function renderLoginPage(params = new URLSearchParams()) {
               <span class="login-mal-pill">MAL</span>
             </div>
             <div class="login-sub">
-              <p>Connect securely with MyAnimeList OAuth 2.0. MangaCosmic only reads your Hentai series and syncs your bookmarks back to MAL.</p>
+              <p>Connect securely with MyAnimeList. MangaCosmic never asks for your MAL password.</p>
             </div>
             ${errorText ? `<div class="login-sub" style="color:#ffb4b4;font-weight:600;"><p>${escapeHtml(errorText)}</p></div>` : ""}
             <div class="login-terms">
               <label for="login-terms-check">
-                <input id="login-terms-check" type="checkbox" checked /> I agree to the
+                <input id="login-terms-check" type="checkbox" required /> I agree to the
               </label>
               <a href="#/terms">terms &amp; conditions</a>
             </div>
-            <button type="submit" id="login-connect-btn" class="login-connect-btn">Connect MAL</button>
+            <button type="submit" id="login-connect-btn" class="login-connect-btn" disabled>Connect MAL</button>
           </form>
         </div>
       </div>
@@ -2004,6 +2004,11 @@ function renderLoginPage(params = new URLSearchParams()) {
   const form = document.getElementById("login-form");
   const terms = document.getElementById("login-terms-check");
   const btn = document.getElementById("login-connect-btn");
+  if (terms && btn) {
+    terms.addEventListener("change", () => {
+      btn.disabled = !terms.checked;
+    });
+  }
   form.onsubmit = async (e) => {
     e.preventDefault();
     if (!terms.checked) {
