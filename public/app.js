@@ -1591,7 +1591,7 @@ function renderProfile(tab = "profile", listFilter = "all") {
     const metaParts = [
       `Joined ${profile.joined}`,
       profile.birthday && profile.birthday !== "—" ? `Birthday ${profile.birthday}` : null,
-      profile.timezone,
+
       `Reader ID ${profile.readerId}`
     ].filter(Boolean);
 
@@ -1616,7 +1616,7 @@ function renderProfile(tab = "profile", listFilter = "all") {
                 </a>
               ` : ""}
               ${malState.connected ? `<button type="button" id="profile-mal-logout" class="btn profile-action">Disconnect MAL</button>` : ""}
-              <button type="button" id="profile-edit-toggle" class="btn profile-action">Edit profile</button>
+
               <button type="button" id="profile-refresh-btn" class="btn profile-action">
                 <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg>
                 ${malState.connected ? "Sync MAL" : "Refresh"}
