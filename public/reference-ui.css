@@ -2512,15 +2512,15 @@ body:has(.trending-page) .wallpaper-layer {
   max-width:none; width:100%; padding:0; margin:0;
 }
 .login-page {
-  position:relative; min-height:calc(100vh - var(--topbar-height)); display:flex; align-items:flex-start; justify-content:center;
-  padding:14px 0 32px; font-family:'Poppins',sans-serif; background:transparent; box-sizing:border-box;
+  position:relative; min-height:calc(100vh - var(--topbar-height)); display:flex; align-items:center; justify-content:center;
+  padding:18px 0; font-family:'Poppins',sans-serif; background:transparent; box-sizing:border-box;
 }
 .login-bg {
   position:fixed; top:0; right:0; bottom:0; left:var(--sidebar-width); z-index:-1; pointer-events:none;
   background:transparent; -webkit-backdrop-filter:blur(10px); backdrop-filter:blur(10px);
 }
 .login-card {
-  position:relative; width:81%; height:575px; margin:0 auto; display:flex;
+  position:relative; width:min(78vw, 1080px); height:min(515px, calc(100vh - var(--topbar-height) - 48px)); min-height:440px; margin:0 auto; display:flex; transform:translateX(calc(var(--sidebar-width, 60px) / -2));
   border:0 none; border-radius:10px; overflow:hidden;
   background:var(--wallpaper-image, url("/wallpapers/cosmic-landscape-space-background.jpg")) 50% 50%/cover no-repeat;
   box-shadow:none;
@@ -2577,7 +2577,7 @@ body:has(.trending-page) .wallpaper-layer {
 .login-connect-btn:hover:not(:disabled) { border-color:#fff; }
 .login-connect-btn:disabled { opacity:.55; cursor:not-allowed; }
 @media (max-width:760px) {
-  .login-card { flex-direction:column; width:calc(100% - 24px); max-width:480px; height:auto; }
+  .login-card { flex-direction:column; width:calc(100% - 24px); max-width:480px; height:auto; transform:none; }
   .login-left { width:100%; height:auto; gap:20px; padding:22px 22px 14px; }
   .login-right { width:100%; height:auto; padding:24px 22px; border-radius:0 0 10px 10px; }
 }
@@ -3319,4 +3319,24 @@ body:has(.trending-page) .wallpaper-layer {
   .profile-summary-tile span:nth-child(2) {
     font-size: 0.74rem !important;
   }
+}
+
+/* Slimmer scrollbar */
+html, body {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(255, 255, 255, 0.25) transparent;
+}
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.25);
+  border-radius: 999px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(255, 255, 255, 0.4);
 }
