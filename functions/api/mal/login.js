@@ -38,7 +38,10 @@ export async function onRequestGet({ request, env }) {
     code_challenge_method: "plain",
   });
 
-  const redirectTo = `${cfg.authUrl}?${authParams.toString()}`;
+  const authUrl = `${cfg.authUrl}?${authParams.toString()}`;
+  const authUrlObj = new URL(authUrl);
+  const loginFrom = `${authUrlObj.pathname}${authUrlObj.search}`;
+  const redirectTo = `https://myanimelist.net/login.php?from=${encodeURIComponent(loginFrom)}`;
   const stateCookie = buildCookie(MAL_STATE_COOKIE, stateToken, {
     maxAge: 600,
     isSecure: cfg.isSecure,
