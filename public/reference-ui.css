@@ -2193,7 +2193,7 @@ body.theme-light .wallpaper-layer { background-image:linear-gradient(rgba(246,24
 /* Policy pages */
 body:has(.legal-page) .wallpaper-layer {
   display:block;
-  background-image:linear-gradient(rgba(0,0,0,.42),rgba(0,0,0,.46)),url("/legal-background.jpg");
+  background-image:linear-gradient(rgba(0,0,0,.42),rgba(0,0,0,.46)),var(--wallpaper-image, url("/wallpapers/cosmic-landscape-space-background.jpg"));
   background-position:center;
   background-size:cover;
 }
