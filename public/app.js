@@ -175,6 +175,147 @@ function saveBookmarks(list) {
   localStorage.setItem(STORAGE_BOOKMARKS, JSON.stringify(list));
 }
 
+const malState = {
+  checked: false,
+  configured: false,
+  connected: false,
+  user: null,
+  syncing: false,
+};
+
+async function fetchMalStatus() {
+  try {
+    const res = await fetch("/api/mal/status", { credentials: "same-origin" });
+    if (!res.ok) return malState;
+    const data = await res.json();
+    malState.checked = true;
+    malState.configured = Boolean(data.configured);
+    malState.connected = Boolean(data.connected);
+    malState.user = data.user || null;
+    if (malState.connected && malState.user?.name) {
+      const profile = getProfile();
+      saveProfile({
+        ...profile,
+        malUsername: malState.user.name,
+        username: profile.username === "MangaCosmic Reader" ? malState.user.name : profile.username,
+        avatar: malState.user.picture || profile.avatar,
+      });
+    }
+  } catch {
+    malState.checked = true;
+  }
+  return malState;
+}
+
+async function logoutMal() {
+  try {
+    await fetch("/api/mal/logout", { method: "POST", credentials: "same-origin" });
+  } catch {}
+  malState.connected = false;
+  malState.user = null;
+  const profile = getProfile();
+  saveProfile({ ...profile, malUsername: "" });
+  showToast("Disconnected from MyAnimeList");
+}
+
+async function pushMalUpdate(malId, payload, { isRemove = false } = {}) {
+  const id = Number.parseInt(String(malId || ""), 10);
+  if (!malState.connected || !Number.isFinite(id) || id <= 0) return false;
+  try {
+    const res = await fetch("/api/mal/update", {
+      method: isRemove ? "DELETE" : "PUT",
+      credentials: "same-origin",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(isRemove ? { malId: id, remove: true } : { malId: id, ...payload }),
+    });
+    if (res.status === 401) {
+      malState.connected = false;
+      showToast("MAL session expired — reconnect on Sign In");
+      return false;
+    }
+    return res.ok;
+  } catch {
+    return false;
+  }
+}
+
+async function syncMalHentaiList({ notify = false } = {}) {
+  if (!malState.connected || malState.syncing) return 0;
+  malState.syncing = true;
+  try {
+    const res = await fetch("/api/mal/list", { credentials: "same-origin" });
+    if (res.status === 401) {
+      malState.connected = false;
+      if (notify) showToast("MAL session expired — please reconnect");
+      return 0;
+    }
+    if (!res.ok) {
+      if (notify) showToast("Could not sync MAL Hentai list");
+      return 0;
+    }
+    const data = await res.json();
+    const remoteItems = Array.isArray(data?.items) ? data.items : [];
+    const localList = getBookmarks();
+    const merged = [...localList];
+    const byMalId = new Map();
+    merged.forEach((item, idx) => {
+      if (item?.malId) byMalId.set(Number(item.malId), idx);
+    });
+
+    for (const r of remoteItems) {
+      const mId = Number(r.malId);
+      if (!Number.isFinite(mId) || mId <= 0) continue;
+      if (byMalId.has(mId)) {
+        const idx = byMalId.get(mId);
+        merged[idx] = {
+          ...merged[idx],
+          malId: mId,
+          status: r.status || merged[idx].status || "reading",
+          score: Number(r.score ?? merged[idx].score ?? 0),
+          numChaptersRead: Number(r.numChaptersRead ?? merged[idx].numChaptersRead ?? 0),
+          reread: Number(r.numTimesRereading ?? merged[idx].reread ?? 0),
+          fromMal: true,
+        };
+      } else {
+        merged.push({
+          id: `mal-${mId}`,
+          malId: mId,
+          slug: "series",
+          weebcentralId: "",
+          title: r.title || "Untitled",
+          cover: r.cover || "",
+          status: r.status || "reading",
+          score: Number(r.score || 0),
+          numChaptersRead: Number(r.numChaptersRead || 0),
+          reread: Number(r.numTimesRereading || 0),
+          fromMal: true,
+        });
+      }
+    }
+
+    saveBookmarks(merged);
+    if (notify) showToast(`Synced ${remoteItems.length} Hentai series from MAL`);
+    return remoteItems.length;
+  } catch {
+    if (notify) showToast("Unable to reach MyAnimeList");
+    return 0;
+  } finally {
+    malState.syncing = false;
+  }
+}
+
+async function resolveMalIdForSeries(series) {
+  if (series?.malId) return Number(series.malId);
+  const id = Number.parseInt(String(series?.id || ""), 10);
+  if (!Number.isFinite(id) || id <= 0) return null;
+  try {
+    const root = await postAniListDirect("query($id:Int){ Media(id:$id,type:MANGA){ idMal } }", { id });
+    return Number(root?.data?.Media?.idMal || 0) || null;
+  } catch {
+    return null;
+  }
+}
+
 function isBookmarked(id) {
   return getBookmarks().some((b) => b.id === id);
 }
@@ -185,29 +326,60 @@ function updateBookmarkMeta(seriesId, patch) {
   if (idx < 0) return;
   list[idx] = { ...list[idx], ...patch };
   saveBookmarks(list);
+  const entry = list[idx];
+  if (entry.malId && malState.connected) {
+    pushMalUpdate(entry.malId, {
+      status: patch.status !== undefined ? patch.status : entry.status,
+      score: patch.score !== undefined ? patch.score : entry.score,
+    }).then((ok) => {
+      if (ok) showToast("Synced update to MyAnimeList");
+    });
+  }
 }
 
 function toggleBookmark(series) {
   const list = getBookmarks();
   const idx = list.findIndex((b) => b.id === series.id);
   if (idx >= 0) {
+    const removed = list[idx];
     list.splice(idx, 1);
     saveBookmarks(list);
     showToast("Removed from Library");
+    if (malState.connected && removed?.malId) {
+      pushMalUpdate(removed.malId, {}, { isRemove: true }).then((ok) => {
+        if (ok) showToast("Removed from MyAnimeList");
+      });
+    }
     return false;
   } else {
-    list.unshift({
+    const entry = {
       id: series.id,
+      malId: series.malId ? Number(series.malId) : null,
       slug: series.weebcentralId || series.slug,
       weebcentralId: series.weebcentralId || "",
       title: series.title,
       cover: series.cover,
       status: "reading",
       score: 0,
-      reread: 0
-    });
+      reread: 0,
+    };
+    list.unshift(entry);
     saveBookmarks(list);
     showToast("Added to Library");
+    if (malState.connected) {
+      resolveMalIdForSeries(series).then((malId) => {
+        if (!malId) return;
+        const curr = getBookmarks();
+        const found = curr.findIndex((b) => b.id === series.id);
+        if (found >= 0) {
+          curr[found].malId = malId;
+          saveBookmarks(curr);
+        }
+        pushMalUpdate(malId, { status: "reading" }).then((ok) => {
+          if (ok) showToast("Saved to MyAnimeList");
+        });
+      });
+    }
     return true;
   }
 }
@@ -373,7 +545,7 @@ async function getAniListPageDirect({ page = 1, perPage = 24, search = "", genre
     Page(page:$page,perPage:$perPage) {
       pageInfo { hasNextPage total }
       media(${mediaArgs.join(",")}) {
-        id title { english romaji native } coverImage { extraLarge large medium }
+        id idMal title { english romaji native } coverImage { extraLarge large medium }
         description(asHtml:false) genres status countryOfOrigin format chapters averageScore popularity trending
         startDate { year } siteUrl
       }
@@ -508,6 +680,7 @@ async function getAniListMediaDirect(id) {
     .map((e) => e.node.name.full);
   return {
     id: String(m.id || id),
+    malId: m.idMal ? Number(m.idMal) : null,
     slug: "series",
     weebcentralId: "",
     weebcentralSlug: "",
@@ -600,6 +773,38 @@ function stripHtmlText(html) {
     .trim();
 }
 
+async function enrichHeroWithTmdb(items) {
+  if (!Array.isArray(items) || !items.length) return items;
+  try {
+    const res = await fetch("/api/tmdb-hero", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        items: items.map((m) => ({
+          id: m.id,
+          title: m.title,
+          titleEnglish: m.titleEnglish || "",
+          titleRomaji: m.titleRomaji || "",
+        })),
+      }),
+    });
+    if (!res.ok) return items;
+    const data = await res.json();
+    const images = data?.images || {};
+    return items.map((m) => {
+      const tmdbBanner = images[String(m.id)];
+      if (!tmdbBanner) return m;
+      return {
+        ...m,
+        fallbackBanner: m.banner || m.cover || "",
+        banner: tmdbBanner,
+      };
+    });
+  } catch {
+    return items;
+  }
+}
+
 async function fetchHeroManga(fallbackList) {
   const query = `
     query {
@@ -645,8 +850,8 @@ async function fetchHeroManga(fallbackList) {
         description: stripHtmlText(m.description)
       }));
       const matchedHero = await filterByWeebCentral(heroItems);
-      if (matchedHero.length) return matchedHero;
-      return heroItems;
+      const finalHero = matchedHero.length ? matchedHero : heroItems;
+      return enrichHeroWithTmdb(finalHero);
     }
   } catch {
     // fallback below
@@ -692,7 +897,7 @@ function buildHeroHtml(slides) {
           const href = seriesHref(s);
           return `
             <article class="hero-slide ${i === 0 ? "active" : ""}" data-hero-index="${i}">
-              <img class="hero-slide-bg" src="${escapeHtml(s.banner || s.cover)}" alt="${escapeHtml(s.title)}" loading="${i === 0 ? "eager" : "lazy"}" />
+              <img class="hero-slide-bg" src="${escapeHtml(s.banner || s.cover)}" alt="${escapeHtml(s.title)}" loading="${i === 0 ? "eager" : "lazy"}" ${s.fallbackBanner ? `data-fallback="${escapeHtml(s.fallbackBanner)}" onerror="if(this.dataset.fallback){const f=this.dataset.fallback;this.dataset.fallback='';this.src=f;}"` : ""} />
               <div class="hero-slide-shade" aria-hidden="true"></div>
               <div class="hero-slide-content">
                 <h1 class="hero-slide-title">${escapeHtml(s.title)}</h1>
@@ -1410,10 +1615,11 @@ function renderProfile(tab = "profile", listFilter = "all") {
                   <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg>
                 </a>
               ` : ""}
+              ${malState.connected ? `<button type="button" id="profile-mal-logout" class="btn profile-action">Disconnect MAL</button>` : ""}
               <button type="button" id="profile-edit-toggle" class="btn profile-action">Edit profile</button>
               <button type="button" id="profile-refresh-btn" class="btn profile-action">
                 <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg>
-                Refresh
+                ${malState.connected ? "Sync MAL" : "Refresh"}
               </button>
             </div>
           </div>
@@ -1608,10 +1814,24 @@ function renderProfile(tab = "profile", listFilter = "all") {
     };
   }
 
+  const malLogoutBtn = document.getElementById("profile-mal-logout");
+  if (malLogoutBtn) {
+    malLogoutBtn.onclick = async () => {
+      await logoutMal();
+      renderProfile("profile");
+    };
+  }
+
   const refreshBtn = document.getElementById("profile-refresh-btn");
   if (refreshBtn) {
-    refreshBtn.onclick = () => {
-      showToast("Profile refreshed");
+    refreshBtn.onclick = async () => {
+      if (malState.connected) {
+        await syncMalHentaiList({ notify: true });
+      } else {
+        await fetchMalStatus();
+        if (malState.connected) await syncMalHentaiList({ notify: true });
+        else showToast("Profile refreshed");
+      }
       renderProfile("profile");
     };
   }
@@ -1727,9 +1947,20 @@ function renderAboutPage() {
   `;
 }
 
-function renderLoginPage() {
+function renderLoginPage(params = new URLSearchParams()) {
   setActiveNav("login");
-  const profile = getProfile();
+  const malError = params.get("mal_error") || "";
+  const errorMessages = {
+    not_configured: "MyAnimeList OAuth is not configured yet on Cloudflare Pages.",
+    invalid_state: "Login session expired or state mismatch. Please try again.",
+    token_exchange_failed: "Could not exchange MyAnimeList authorization code.",
+    missing_token: "MyAnimeList did not return an access token.",
+    profile_fetch_failed: "Could not fetch your MyAnimeList profile.",
+    access_denied: "MyAnimeList authorization was cancelled.",
+    callback_exception: "Unexpected error while completing MyAnimeList login.",
+  };
+  const errorText = malError ? (errorMessages[malError] || "MyAnimeList login failed. Please try again.") : "";
+
   app.innerHTML = `
     <div class="login-page">
       <div class="login-bg" aria-hidden="true"></div>
@@ -1754,9 +1985,9 @@ function renderLoginPage() {
               <span class="login-mal-pill">MAL</span>
             </div>
             <div class="login-sub">
-              <p>Connect securely with MyAnimeList. MangaCosmic never asks for your MAL password.</p>
+              <p>Connect securely with MyAnimeList OAuth 2.0. MangaCosmic only reads your Hentai series and syncs your bookmarks back to MAL.</p>
             </div>
-            <input id="login-mal-input" class="login-input hidden" type="text" placeholder="Enter your MAL username..." value="${escapeHtml(profile.malUsername || "")}" />
+            ${errorText ? `<div class="login-sub" style="color:#ffb4b4;font-weight:600;"><p>${escapeHtml(errorText)}</p></div>` : ""}
             <div class="login-terms">
               <label for="login-terms-check">
                 <input id="login-terms-check" type="checkbox" checked /> I agree to the
@@ -1771,28 +2002,24 @@ function renderLoginPage() {
   `;
 
   const form = document.getElementById("login-form");
-  const input = document.getElementById("login-mal-input");
   const terms = document.getElementById("login-terms-check");
-  form.onsubmit = (e) => {
+  const btn = document.getElementById("login-connect-btn");
+  form.onsubmit = async (e) => {
     e.preventDefault();
     if (!terms.checked) {
       showToast("Please agree to the terms & conditions");
       return;
     }
-    if (input.classList.contains("hidden")) {
-      input.classList.remove("hidden");
-      input.focus();
+    btn.disabled = true;
+    btn.textContent = "Connecting...";
+    const status = await fetchMalStatus();
+    if (!status.configured) {
+      btn.disabled = false;
+      btn.textContent = "Connect MAL";
+      showToast("Set MAL_CLIENT_ID and MAL_SESSION_SECRET in Cloudflare Pages first");
       return;
     }
-    const username = input.value.trim();
-    if (!username) {
-      showToast("Enter your MyAnimeList username");
-      input.focus();
-      return;
-    }
-    saveProfile({ ...profile, malUsername: username, username });
-    showToast(`Connected as ${username}`);
-    location.hash = "#/profile";
+    window.location.href = "/api/mal/login";
   };
 }
 
@@ -1804,7 +2031,6 @@ function renderLegalPage(page) {
       <h1 class="page-title">DMCA</h1>
       <section class="terms-section">
         <p>We take the intellectual property rights of others seriously and require that our Users do the same. The Digital Millennium Copyright Act (DMCA) established a process for addressing claims of copyright infringement. If you own a copyright or have authority to act on behalf of a copyright owner and want to report a claim that a third party is infringing that material on or through MangaCosmic's services, please submit a DMCA report using the contact email listed below, and we will take appropriate action.</p>
-        <div class="legal-contact-placeholder"><strong>DMCA contact:</strong> [Add your copyright contact email before publishing]</div>
       </section>
       <section class="terms-section">
         <h2>DMCA Report requirements</h2>
@@ -2137,11 +2363,21 @@ function router() {
   } else if (parts[0] === "library") {
     renderLibrary();
   } else if (parts[0] === "profile") {
-    renderProfile(params.get("tab") || "profile", params.get("status") || "all");
+    const tab = params.get("tab") || "profile";
+    const statusFilter = params.get("status") || "all";
+    renderProfile(tab, statusFilter);
+    if (params.get("mal") === "connected") {
+      fetchMalStatus().then(async (s) => {
+        if (s.connected) {
+          await syncMalHentaiList({ notify: true });
+          if (location.hash.startsWith("#/profile")) renderProfile(tab, statusFilter);
+        }
+      });
+    }
   } else if (parts[0] === "about") {
     renderAboutPage();
   } else if (parts[0] === "login") {
-    renderLoginPage();
+    renderLoginPage(params);
   } else if (parts[0] === "dmca" || parts[0] === "terms") {
     renderLegalPage(parts[0]);
   } else if (parts[0] === "series" && parts[1]) {
@@ -2161,5 +2397,54 @@ loadCustomWallpapers().then(() => {
     if (location.hash.startsWith("#/profile")) renderProfile("appearance");
   }
 });
+fetchMalStatus().then((s) => {
+  if (s.connected && location.hash.startsWith("#/profile")) {
+    renderProfile("profile");
+  }
+});
 window.addEventListener("hashchange", router);
 router();
+
+// PWA: Service worker registration & Download app button
+let deferredInstallPrompt = null;
+if ("serviceWorker" in navigator) {
+  window.addEventListener("load", () => {
+    navigator.serviceWorker.register("/sw.js").catch(() => {});
+  });
+}
+window.addEventListener("beforeinstallprompt", (e) => {
+  e.preventDefault();
+  deferredInstallPrompt = e;
+});
+window.addEventListener("appinstalled", () => {
+  deferredInstallPrompt = null;
+  showToast("MangaCosmic installed!");
+});
+const downloadAppBtn = document.getElementById("download-app-btn");
+if (downloadAppBtn) {
+  downloadAppBtn.addEventListener("click", async (e) => {
+    e.preventDefault();
+    const isStandalone = window.matchMedia("(display-mode: standalone)").matches || window.navigator.standalone === true;
+    if (isStandalone) {
+      showToast("MangaCosmic is already installed");
+      return;
+    }
+    if (deferredInstallPrompt) {
+      deferredInstallPrompt.prompt();
+      try {
+        const choice = await deferredInstallPrompt.userChoice;
+        if (choice && choice.outcome === "accepted") {
+          showToast("Installing MangaCosmic...");
+        }
+      } catch {}
+      deferredInstallPrompt = null;
+      return;
+    }
+    const isIos = /iPad|iPhone|iPod/.test(navigator.userAgent) && !window.MSStream;
+    if (isIos) {
+      showToast("Tap Share -> Add to Home Screen to install");
+    } else {
+      showToast("Open browser menu -> Install MangaCosmic");
+    }
+  });
+}
