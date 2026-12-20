@@ -2512,15 +2512,15 @@ body:has(.trending-page) .wallpaper-layer {
   max-width:none; width:100%; padding:0; margin:0;
 }
 .login-page {
-  position:relative; min-height:calc(100vh - var(--topbar-height)); display:flex; align-items:center; justify-content:center;
-  padding:24px; font-family:'Poppins',sans-serif; background:transparent; box-sizing:border-box;
+  position:relative; min-height:calc(100vh - var(--topbar-height)); display:flex; align-items:flex-start; justify-content:center;
+  padding:14px 0 32px; font-family:'Poppins',sans-serif; background:transparent; box-sizing:border-box;
 }
 .login-bg {
   position:fixed; top:0; right:0; bottom:0; left:var(--sidebar-width); z-index:-1; pointer-events:none;
   background:transparent; -webkit-backdrop-filter:blur(10px); backdrop-filter:blur(10px);
 }
 .login-card {
-  position:relative; width:min(75%, 1000px); height:min(550px, calc(100vh - var(--topbar-height) - 48px)); min-height:460px; margin:0 auto; display:flex;
+  position:relative; width:81%; height:575px; margin:0 auto; display:flex;
   border:0 none; border-radius:10px; overflow:hidden;
   background:var(--wallpaper-image, url("/wallpapers/cosmic-landscape-space-background.jpg")) 50% 50%/cover no-repeat;
   box-shadow:none;
