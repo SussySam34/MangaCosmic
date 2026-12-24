@@ -212,6 +212,20 @@ export async function getAniListMedia(id) {
   return root?.data?.Media || null;
 }
 
+export async function getAniListMediaByMalId(idMal) {
+  const numericId = Number.parseInt(String(idMal), 10);
+  if (!Number.isFinite(numericId) || numericId <= 0) return null;
+  const query = `query($idMal:Int) {
+    Media(idMal:$idMal,type:MANGA) {
+      id title { english romaji native } coverImage { extraLarge large medium }
+      description(asHtml:false) genres status countryOfOrigin format chapters averageScore popularity trending
+      startDate { year } siteUrl staff(perPage:10) { edges { role node { name { full } } } }
+    }
+  }`;
+  const root = await postAniList(query, { idMal: numericId });
+  return root?.data?.Media || null;
+}
+
 export async function fetchWeebCentral(url, options = {}) {
   return fetch(url, {
     ...options,

@@ -6,6 +6,7 @@ import {
   extractChapterTitle,
   fetchWeebCentral,
   getAniListMedia,
+  getAniListMediaByMalId,
   jsonResponse,
   titleMatchScore,
 } from "./_shared.js";
@@ -58,11 +59,13 @@ async function findWeebCentralSeries(titleAliases) {
 export async function onRequestGet(context) {
   try {
     const qs = new URL(context.request.url).searchParams;
-    const id = (qs.get("id") || "").trim();
+    const rawId = (qs.get("id") || "").trim();
+    const malId = rawId.match(/^mal-(\d+)$/i)?.[1] || "";
+    const id = malId ? "" : rawId;
     let wcId = (qs.get("wcId") || "").trim();
     const wcOnly = qs.get("wcOnly") === "1";
 
-    if (!wcOnly && (!id || !/^\d+$/.test(id))) {
+    if (!wcOnly && ((!id || !/^\d+$/.test(id)) && !malId)) {
       return errorResponse("Invalid or missing id", 400);
     }
 
@@ -75,7 +78,7 @@ export async function onRequestGet(context) {
           .filter(Boolean)
       )];
     } else {
-      media = await getAniListMedia(id);
+      media = malId ? await getAniListMediaByMalId(malId) : await getAniListMedia(id);
       if (!media) {
         return errorResponse("Manga not found on AniList", 404);
       }
@@ -85,6 +88,7 @@ export async function onRequestGet(context) {
 
     const titleObj = media?.title || {};
     const title = titleObj.english || titleObj.romaji || titleObj.native || aliases[0] || "";
+    const resolvedId = media?.id ? String(media.id) : id;
 
     let wcSlug = "";
     let chapterSourceAvailable = false;
@@ -135,7 +139,7 @@ export async function onRequestGet(context) {
 
     if (wcOnly) {
       return jsonResponse({
-        id,
+        id: resolvedId,
         slug: wcId || "series",
         weebcentralId: wcId,
         weebcentralSlug: wcSlug,
@@ -157,7 +161,7 @@ export async function onRequestGet(context) {
 
     const c = media.countryOfOrigin || "";
     const result = {
-      id,
+      id: resolvedId,
       slug: wcId,
       weebcentralId: wcId,
       weebcentralSlug: wcSlug,
