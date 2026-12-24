@@ -87,7 +87,6 @@ export async function postAniList(query, variables) {
     headers: {
       "Content-Type": "application/json",
       "Accept": "application/json",
-      "User-Agent": "MangaCosmic/1.0 (AniList GraphQL client)",
     },
     body: JSON.stringify({ query, variables }),
   });
