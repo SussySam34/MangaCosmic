@@ -2027,6 +2027,31 @@ function renderLegalPage(page) {
 async function fetchSeries(id, slug) {
   if (currentSeriesCache && currentSeriesCache.id === id && (!slug || slug === "series" || currentSeriesCache.weebcentralId === slug)) return currentSeriesCache;
   const wcId = slug && slug !== "series" ? slug : "";
+
+  // Load series metadata through our same-origin Pages Function first. This
+  // avoids relying on a mobile browser's direct connection to AniList.
+  try {
+    const qs = new URLSearchParams({ id });
+    if (wcId) qs.set("wcId", wcId);
+    const res = await fetch(`/api/series?${qs.toString()}`);
+    if (res.ok) {
+      const data = await res.json();
+      const media = {
+        ...data,
+        coverImage: { extraLarge: data.cover, large: data.cover, medium: data.cover },
+        genres: data.tags || [],
+        countryOfOrigin: data.type === "Manhwa" ? "KR" : data.type === "Manhua" ? "CN" : data.type === "Manga" ? "JP" : "",
+        startDate: { year: data.released ? Number(data.released) : null },
+        siteUrl: data.anilistUrl || "",
+        staff: { edges: (data.authors || []).map((name) => ({ role: "Story", node: { name: { full: name } } })) },
+      };
+      currentSeriesCache = media;
+      return media;
+    }
+  } catch {
+    // Fall back to the direct AniList request when the Pages Function is unavailable.
+  }
+
   const media = await getAniListMediaDirect(id);
   if (!media) throw new Error("Unable to load manga details.");
 
