@@ -183,6 +183,6 @@ export async function onRequestGet(context) {
     return jsonResponse(result, 200, 300);
   } catch (err) {
     console.error("series error:", err);
-    return errorResponse("Unable to load series details right now.", 502);
+    return errorResponse(`Unable to load series details right now: ${String(err?.message || err)}`, 502);
   }
 }
