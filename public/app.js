@@ -137,6 +137,16 @@ function coverSrc(url) {
 }
 
 function seriesHref(item) {
+  try {
+    localStorage.setItem(`mangacosmic_series_fallback_${item.id}`, JSON.stringify({
+      id: String(item.id), malId: item.malId ? Number(item.malId) : null,
+      title: item.title || "Manga", cover: item.cover || "", slug: item.weebcentralId || item.slug || "series",
+      weebcentralId: item.weebcentralId || "", description: item.description || "",
+      type: item.type || "", status: item.status || "", released: item.released || "",
+      tags: item.tags || [], authors: item.authors || [], averageScore: item.averageScore || null,
+      aniListChapters: item.aniListChapters || null, anilistUrl: item.anilistUrl || "",
+    }));
+  } catch {}
   return `#/series/${encodeURIComponent(item.id)}/${encodeURIComponent(item.weebcentralId || item.slug || "series")}`;
 }
 
@@ -2052,8 +2062,35 @@ async function fetchSeries(id, slug) {
     // Fall back to the direct AniList request when the Pages Function is unavailable.
   }
 
-  const media = await getAniListMediaDirect(id);
-  if (!media) throw new Error("Unable to load manga details.");
+  let media;
+  try { media = await getAniListMediaDirect(id); } catch {}
+  if (!media) {
+    let saved = null;
+    try { saved = JSON.parse(localStorage.getItem(`mangacosmic_series_fallback_${id}`) || "null"); } catch {}
+    if (!saved) throw new Error("Unable to load manga details.");
+    media = {
+      ...saved, id: String(id), slug: wcId || saved.slug || "series",
+      weebcentralId: wcId || saved.weebcentralId || "", chapters: [], chapterSourceAvailable: false,
+      coverImage: { extraLarge: saved.cover, large: saved.cover, medium: saved.cover },
+      genres: saved.tags || [], countryOfOrigin: saved.type === "Manhwa" ? "KR" : saved.type === "Manhua" ? "CN" : saved.type === "Manga" ? "JP" : "",
+      startDate: { year: saved.released ? Number(saved.released) : null }, siteUrl: saved.anilistUrl || "",
+      staff: { edges: (saved.authors || []).map((name) => ({ role: "Story", node: { name: { full: name } } })) },
+    };
+    try {
+      const qs = new URLSearchParams({ wcOnly: "1", title: saved.title || "" });
+      if (wcId || saved.weebcentralId) qs.set("wcId", wcId || saved.weebcentralId);
+      const res = await fetch(`/api/series?${qs.toString()}`);
+      if (res.ok) {
+        const chapters = await res.json();
+        media.weebcentralId = chapters.weebcentralId || media.weebcentralId;
+        media.slug = media.weebcentralId || "series";
+        media.chapters = Array.isArray(chapters.chapters) ? chapters.chapters : [];
+        media.chapterSourceAvailable = Boolean(chapters.chapterSourceAvailable);
+      }
+    } catch {}
+    currentSeriesCache = media;
+    return media;
+  }
 
   try {
     const qs = new URLSearchParams({ id, wcOnly: "1" });
