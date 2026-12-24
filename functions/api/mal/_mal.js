@@ -4,7 +4,6 @@ const MAL_API_BASE = "https://api.myanimelist.net/v2";
 
 export const MAL_STATE_COOKIE = "mal_oauth_state";
 export const MAL_SESSION_COOKIE = "mal_session";
-export const MAL_HENTAI_GENRE_ID = 12;
 
 const ALLOWED_STATUSES = new Set([
   "reading",
@@ -38,14 +37,6 @@ export function isValidStatus(status) {
   return ALLOWED_STATUSES.has(String(status || ""));
 }
 
-export function isHentaiEntry(node) {
-  if (!node || !Array.isArray(node.genres)) return false;
-  return node.genres.some((g) => {
-    const id = Number(g?.id);
-    const name = String(g?.name || "").trim().toLowerCase();
-    return id === MAL_HENTAI_GENRE_ID || name === "hentai";
-  });
-}
 
 export function parseCookies(request) {
   const header = request.headers.get("Cookie") || "";

@@ -1,7 +1,6 @@
 import { errorResponse, jsonResponse } from "../_shared.js";
 import {
   ensureFreshSession,
-  isHentaiEntry,
   malApiFetch,
   withSetCookie,
 } from "./_mal.js";
@@ -21,9 +20,9 @@ export async function onRequestGet({ request, env }) {
 
   let session = initialSession;
   let refreshedCookie = initialCookie;
-  const hentaiItems = [];
+  const items = [];
   let nextUrl =
-    "/users/@me/mangalist?fields=list_status,genres,nsfw,num_chapters,alternative_titles,mean,status&nsfw=true&limit=1000&sort=list_updated_at";
+    "/users/@me/mangalist?fields=list_status,genres,num_chapters,alternative_titles,mean,status&limit=1000&sort=list_updated_at";
   let pages = 0;
 
   try {
@@ -46,11 +45,10 @@ export async function onRequestGet({ request, env }) {
 
       for (const row of rows) {
         const node = row?.node;
-        // STRICT HENTAI-ONLY FILTER: ignore every non-Hentai series from the user's MAL account
-        if (!isHentaiEntry(node)) continue;
+        if (!node) continue;
 
         const ls = row?.list_status || {};
-        hentaiItems.push({
+        items.push({
           malId: Number(node.id),
           title: String(node.title || ""),
           titleEnglish: String(node.alternative_titles?.en || ""),
@@ -76,9 +74,8 @@ export async function onRequestGet({ request, env }) {
 
     const resp = jsonResponse(
       {
-        items: hentaiItems,
-        count: hentaiItems.length,
-        filter: "hentai_only",
+        items,
+        count: items.length,
         user: session.user || null,
       },
       200,

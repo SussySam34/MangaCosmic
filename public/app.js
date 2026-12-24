@@ -239,7 +239,7 @@ async function pushMalUpdate(malId, payload, { isRemove = false } = {}) {
   }
 }
 
-async function syncMalHentaiList({ notify = false } = {}) {
+async function syncMalList({ notify = false } = {}) {
   if (!malState.connected || malState.syncing) return 0;
   malState.syncing = true;
   try {
@@ -250,7 +250,7 @@ async function syncMalHentaiList({ notify = false } = {}) {
       return 0;
     }
     if (!res.ok) {
-      if (notify) showToast("Could not sync MAL Hentai list");
+      if (notify) showToast("Could not sync MAL list");
       return 0;
     }
     const data = await res.json();
@@ -294,7 +294,7 @@ async function syncMalHentaiList({ notify = false } = {}) {
     }
 
     saveBookmarks(merged);
-    if (notify) showToast(`Synced ${remoteItems.length} Hentai series from MAL`);
+    if (notify) showToast(`Synced ${remoteItems.length} series from MAL`);
     return remoteItems.length;
   } catch {
     if (notify) showToast("Unable to reach MyAnimeList");
@@ -773,38 +773,6 @@ function stripHtmlText(html) {
     .trim();
 }
 
-async function enrichHeroWithTmdb(items) {
-  if (!Array.isArray(items) || !items.length) return items;
-  try {
-    const res = await fetch("/api/tmdb-hero", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        items: items.map((m) => ({
-          id: m.id,
-          title: m.title,
-          titleEnglish: m.titleEnglish || "",
-          titleRomaji: m.titleRomaji || "",
-        })),
-      }),
-    });
-    if (!res.ok) return items;
-    const data = await res.json();
-    const images = data?.images || {};
-    return items.map((m) => {
-      const tmdbBanner = images[String(m.id)];
-      if (!tmdbBanner) return m;
-      return {
-        ...m,
-        fallbackBanner: m.banner || m.cover || "",
-        banner: tmdbBanner,
-      };
-    });
-  } catch {
-    return items;
-  }
-}
-
 async function fetchHeroManga(fallbackList) {
   const query = `
     query {
@@ -851,7 +819,7 @@ async function fetchHeroManga(fallbackList) {
       }));
       const matchedHero = await filterByWeebCentral(heroItems);
       const finalHero = matchedHero.length ? matchedHero : heroItems;
-      return enrichHeroWithTmdb(finalHero);
+      return finalHero;
     }
   } catch {
     // fallback below
@@ -915,6 +883,9 @@ function buildHeroHtml(slides) {
                   <button type="button" class="hero-btn-add ${saved ? "is-saved" : ""}" data-hero-bookmark="${i}" aria-label="${saved ? "Remove from library" : "Add to library"}" title="${saved ? "In Library" : "Add to Library"}">${saved ? "✓" : "+"}</button>
                 </div>
               </div>
+              <a class="hero-slide-poster" href="${href}" aria-label="${escapeHtml(s.title)}">
+                <img src="${escapeHtml(s.cover || s.banner)}" alt="${escapeHtml(s.title)} cover" loading="${i === 0 ? "eager" : "lazy"}" />
+              </a>
             </article>
           `;
         }).join("")}
@@ -1588,12 +1559,11 @@ function renderProfile(tab = "profile", listFilter = "all") {
       </div>
     `;
   } else {
-    const metaParts = [
-      `Joined ${profile.joined}`,
+    const metaParts = malState.connected ? [
+      profile.joined ? `Joined ${profile.joined}` : null,
       profile.birthday && profile.birthday !== "—" ? `Birthday ${profile.birthday}` : null,
-
-      `Reader ID ${profile.readerId}`
-    ].filter(Boolean);
+      profile.readerId ? `Reader ID ${profile.readerId}` : null
+    ].filter(Boolean) : [];
 
     const hasMal = Boolean(profile.malUsername && profile.malUsername.trim());
     const kickerText = hasMal ? "MYANIMELIST ACCOUNT" : "MANGACOSMIC ACCOUNT";
@@ -1606,7 +1576,7 @@ function renderProfile(tab = "profile", listFilter = "all") {
             <div class="profile-identity">
               <div class="profile-kicker">${escapeHtml(kickerText)}</div>
               <h1>${escapeHtml(profile.username)}</h1>
-              <p>${escapeHtml(metaParts.join(" · "))}</p>
+              ${metaParts.length ? `<p>${escapeHtml(metaParts.join(" · "))}</p>` : ""}
             </div>
             <div class="profile-actions-row">
               ${hasMal ? `
@@ -1826,10 +1796,10 @@ function renderProfile(tab = "profile", listFilter = "all") {
   if (refreshBtn) {
     refreshBtn.onclick = async () => {
       if (malState.connected) {
-        await syncMalHentaiList({ notify: true });
+        await syncMalList({ notify: true });
       } else {
         await fetchMalStatus();
-        if (malState.connected) await syncMalHentaiList({ notify: true });
+        if (malState.connected) await syncMalList({ notify: true });
         else showToast("Profile refreshed");
       }
       renderProfile("profile");
@@ -1935,14 +1905,6 @@ function renderAboutPage() {
         </div>
         <a class="about-btn about-btn-primary" href="#/browse">Browse MangaCosmic <span aria-hidden="true">→</span></a>
       </section>
-
-      <section class="about-credit about-glass">
-        <div class="about-credit-badge">AniList</div>
-        <div>
-          <h2>Credits</h2>
-          <p>MangaCosmic uses the AniList API for catalog metadata and WeebCentral for chapter reading, and is not endorsed or certified by either service.</p>
-        </div>
-      </section>
     </div>
   `;
 }
@@ -1974,7 +1936,6 @@ function renderLoginPage(params = new URLSearchParams()) {
             <p>Create an account to enjoy more features.</p>
             <div class="login-socials">
               <a href="#/about" aria-label="Instagram"><svg viewBox="0 0 24 24" width="40" height="40" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="2" width="20" height="20" rx="5"/><circle cx="12" cy="12" r="4"/><circle cx="17.5" cy="6.5" r="1" fill="currentColor" stroke="none"/></svg></a>
-              <a href="#/about" aria-label="Discord"><svg viewBox="0 0 24 24" width="40" height="40" fill="currentColor"><path d="M20.317 4.37a19.79 19.79 0 0 0-4.885-1.515.074.074 0 0 0-.079.037c-.21.375-.444.864-.608 1.25a18.27 18.27 0 0 0-5.487 0 12.64 12.64 0 0 0-.617-1.25.077.077 0 0 0-.079-.037A19.736 19.736 0 0 0 3.677 4.37a.07.07 0 0 0-.032.027C.533 9.046-.32 13.58.099 18.057a.082.082 0 0 0 .031.057 19.9 19.9 0 0 0 5.993 3.03.078.078 0 0 0 .084-.028c.462-.63.874-1.295 1.226-1.994a.076.076 0 0 0-.041-.106 13.107 13.107 0 0 1-1.872-.892.077.077 0 0 1-.008-.128 10.2 10.2 0 0 0 .372-.292.074.074 0 0 1 .077-.01c3.928 1.793 8.18 1.793 12.062 0a.074.074 0 0 1 .078.01c.12.098.246.198.373.292a.077.077 0 0 1-.006.127 12.299 12.299 0 0 1-1.873.892.077.077 0 0 0-.041.107c.36.698.772 1.362 1.225 1.993a.076.076 0 0 0 .084.028 19.839 19.839 0 0 0 6.002-3.03.077.077 0 0 0 .032-.054c.5-5.177-.838-9.674-3.549-13.66a.061.061 0 0 0-.031-.03zM8.02 15.33c-1.183 0-2.157-1.085-2.157-2.419 0-1.333.956-2.419 2.157-2.419 1.21 0 2.176 1.096 2.157 2.42 0 1.333-.956 2.418-2.157 2.418zm7.975 0c-1.183 0-2.157-1.085-2.157-2.419 0-1.333.955-2.419 2.157-2.419 1.21 0 2.176 1.096 2.157 2.42 0 1.333-.946 2.418-2.157 2.418z"/></svg></a>
             </div>
           </div>
         </div>
@@ -2374,7 +2335,7 @@ function router() {
     if (params.get("mal") === "connected") {
       fetchMalStatus().then(async (s) => {
         if (s.connected) {
-          await syncMalHentaiList({ notify: true });
+          await syncMalList({ notify: true });
           if (location.hash.startsWith("#/profile")) renderProfile(tab, statusFilter);
         }
       });
@@ -2450,6 +2411,36 @@ if (downloadAppBtn) {
       showToast("Tap Share -> Add to Home Screen to install");
     } else {
       showToast("Open browser menu -> Install MangaCosmic");
+    }
+  });
+}
+
+const randomMangaBtn = document.getElementById("random-manga-btn");
+if (randomMangaBtn) {
+  let randomMangaLoading = false;
+  randomMangaBtn.addEventListener("click", async (e) => {
+    e.preventDefault();
+    if (randomMangaLoading) return;
+    randomMangaLoading = true;
+    showToast("Finding a random manga...");
+    try {
+      const randomPage = Math.floor(Math.random() * 25) + 1;
+      const result = await getAniListPageDirect({
+        page: randomPage,
+        perPage: 20,
+        sort: ["POPULARITY_DESC"],
+      });
+      const items = Array.isArray(result?.items) ? result.items.filter((it) => it && it.id) : [];
+      if (!items.length) {
+        showToast("Couldn't find a random manga right now");
+        return;
+      }
+      const pick = items[Math.floor(Math.random() * items.length)];
+      location.hash = `#/series/${encodeURIComponent(pick.id)}/${encodeURIComponent(pick.slug || "series")}`;
+    } catch {
+      showToast("Couldn't load a random manga right now");
+    } finally {
+      randomMangaLoading = false;
     }
   });
 }
