@@ -82,14 +82,31 @@ export function decodeHtmlEntities(str) {
 }
 
 export async function postAniList(query, variables) {
-  const response = await fetch("https://graphql.anilist.co", {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      "Accept": "application/json",
-    },
-    body: JSON.stringify({ query, variables }),
-  });
+  let response;
+  try {
+    response = await fetch("https://graphql.anilist.co", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "Accept": "application/json" },
+      body: JSON.stringify({ query, variables }),
+    });
+  } catch (postError) {
+    const url = new URL("https://graphql.anilist.co");
+    url.searchParams.set("query", query);
+    url.searchParams.set("variables", JSON.stringify(variables || {}));
+    try {
+      response = await fetch(url.toString(), { headers: { "Accept": "application/json" } });
+    } catch {
+      throw postError;
+    }
+  }
+
+  if (!response.ok && response.status >= 500) {
+    const url = new URL("https://graphql.anilist.co");
+    url.searchParams.set("query", query);
+    url.searchParams.set("variables", JSON.stringify(variables || {}));
+    const retry = await fetch(url.toString(), { headers: { "Accept": "application/json" } });
+    if (retry.ok) response = retry;
+  }
 
   if (!response.ok) {
     if (response.status === 429) {
